@@ -17,6 +17,7 @@ export function DemandCaptureWaitlist({
 }: DemandCaptureWaitlistProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState("");
+  const [consent, setConsent] = useState(false);
   const [role, setRole] = useState("");
   const [priceBand, setPriceBand] = useState("");
   const [pain, setPain] = useState("");
@@ -37,8 +38,8 @@ export function DemandCaptureWaitlist({
         body: JSON.stringify({
           productId,
           email,
+          consent,
           source: typeof window !== "undefined" ? window.location.pathname : "web",
-          createdAt: new Date().toISOString(),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -58,27 +59,26 @@ export function DemandCaptureWaitlist({
   const handleStep2Submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setError("");
     try {
-      await fetch("/api/waitlist", {
+      const res = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           productId,
           email,
+          consent,
           role,
           priceBand,
           pain,
-          updatedAt: new Date().toISOString(),
         }),
       });
+      if (!res.ok) throw new Error(`waitlist answers ${res.status}`);
+      setStep(3);
     } catch {
-      if (typeof window !== "undefined") {
-        const key = `waitlist_step2_${productId}`;
-        localStorage.setItem(key, JSON.stringify({ email, role, priceBand, pain }));
-      }
+      setError("Your place is saved, but these answers were not. Try again, or skip the questions.");
     } finally {
       setLoading(false);
-      setStep(3);
     }
   };
 
@@ -126,6 +126,18 @@ export function DemandCaptureWaitlist({
                 {loading ? "Joining..." : "Join Waitlist →"}
               </button>
             </div>
+            <label className="flex items-start gap-2.5 text-xs text-white/60 leading-relaxed cursor-pointer">
+              <input
+                type="checkbox"
+                required
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-cyan-primary"
+              />
+              <span>
+                Email me about {productName}. Your address and your answers stay with this list. Unsubscribe in any email.
+              </span>
+            </label>
             {error ? (
               <p className="text-[11px] text-red-400 font-mono">{error}</p>
             ) : (
@@ -196,6 +208,8 @@ export function DemandCaptureWaitlist({
                 className="w-full px-3 py-2 rounded-lg bg-navy-900 border border-white/15 text-white text-xs placeholder-white/30 focus:outline-none focus:border-cyan-primary"
               />
             </div>
+
+            {error && <p className="text-[11px] text-red-400 font-mono">{error}</p>}
 
             <div className="flex items-center justify-between pt-2">
               <button
