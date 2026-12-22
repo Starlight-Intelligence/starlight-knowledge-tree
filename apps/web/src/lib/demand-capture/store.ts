@@ -1,4 +1,5 @@
-// vendored from starlight/packages/demand-capture@c412c895a03d on 2026-12-22 — do not edit, run tools/sync-demand-capture.mjs
+// vendored from starlight/packages/demand-capture@c412c895a03d on 2026-12-22, with local changes:
+//   - adoptOldAddress, for records this site stored before addresses were lowercased
 
 import type { DemandSignal } from './types'
 
@@ -127,6 +128,43 @@ export async function claimPosition(productId: string, email: string): Promise<n
   // A position is shown to the person who joined. If the store did not return one, say so; never make one up.
   if (!Number.isInteger(position) || position < 1) throw new Error('KV on EVAL: claim returned no position')
   return position
+}
+
+/**
+ * This site used to store an address exactly as typed, so "Alice@Example.test" has to be found again
+ * under "alice@example.test". Runs before the claim. One EVAL: it does nothing when the lowercase
+ * address already has a position; otherwise it moves the oldest record whose address differs only in
+ * case or outer spaces, position and answers together. The count does not move. HKEYS reads the whole
+ * list, which is fine at this list's size and only happens for an address not seen in lowercase.
+ */
+export const ADOPT_OLD_ADDRESS_SCRIPT = [
+  "if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then return 0 end",
+  'local field, position',
+  "for _, candidate in ipairs(redis.call('HKEYS', KEYS[1])) do",
+  "  if string.lower(string.match(candidate, '^%s*(.-)%s*$')) == ARGV[1] then",
+  "    local taken = tonumber(redis.call('HGET', KEYS[1], candidate))",
+  '    if taken and (not position or taken < position) then field, position = candidate, taken end',
+  '  end',
+  'end',
+  'if not field then return 0 end',
+  "redis.call('HSET', KEYS[1], ARGV[1], position)",
+  "redis.call('HDEL', KEYS[1], field)",
+  "local raw = redis.call('HGET', KEYS[2], field)",
+  "if raw and redis.call('HEXISTS', KEYS[2], ARGV[1]) == 0 then",
+  '  local ok, signal = pcall(cjson.decode, raw)',
+  "  if ok and type(signal) == 'table' then",
+  '    signal.email = ARGV[1]',
+  '    signal.position = position',
+  '    raw = cjson.encode(signal)',
+  '  end',
+  "  redis.call('HSET', KEYS[2], ARGV[1], raw)",
+  "  redis.call('HDEL', KEYS[2], field)",
+  'end',
+  'return position',
+].join('\n')
+
+export async function adoptOldAddress(productId: string, email: string): Promise<void> {
+  await kv(['eval', ADOPT_OLD_ADDRESS_SCRIPT, '2', key(productId, 'positions'), key(productId, 'signals'), email])
 }
 
 export async function getCount(productId: string): Promise<number> {
