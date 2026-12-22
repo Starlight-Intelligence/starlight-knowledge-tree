@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleJoin, handleState, publicState, type ProductConfig } from "@/lib/demand-capture/handler";
-import { adoptOldAddress, isKvConfigured } from "@/lib/demand-capture/store";
+import { isKvConfigured } from "@/lib/demand-capture/store";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +19,6 @@ export async function POST(req: Request) {
   const body = (parsed && typeof parsed === "object" ? parsed : {}) as Record<string, unknown>;
   if (body.productId !== product.id) return NextResponse.json({ error: "Unknown product" }, { status: 404 });
   try {
-    // Only for a request handleJoin will accept: nothing is touched without consent.
-    if (typeof body.email === "string" && body.email.includes("@") && body.consent === true) {
-      await adoptOldAddress(product.id, body.email.trim().toLowerCase());
-    }
     const { status, body: out } = await handleJoin(product, body, req);
     return NextResponse.json(out, { status });
   } catch (error) {
